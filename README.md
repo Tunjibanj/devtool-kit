@@ -67,7 +67,6 @@ list below before your first spec.
 | Stack skills | `.claude/skills/` | The loops and agents suggest skills for FastAPI, Supabase, Postgres and Cloud Run, and read them only if they are installed. Install the skills for your own stack, and change the paths in `dev-loop.js`, `ci-fix-loop.js` and the agents. |
 | Time zone | `.github/dependabot.yml` and the agents' time rules | `Europe/Berlin` is an example. Use your own. |
 | Lessons | `docs/lessons.md` | Starts empty. Add lessons with `devtool_kit/lessons.py`. The "Rules from lessons" in the agents are examples of promoted lessons; keep, change or remove them. |
-| Traffic history | `.github/workflows/traffic.yml` | Optional. Saves the repository's views, clones and referrers daily to a `traffic` branch, past GitHub's 14 days. It needs a `TRAFFIC_TOKEN` secret (see the file); delete the file if you don't want it. |
 | Approver | `devtool_kit/approve_spec.py`, `merge_pr.py` | Both ask for confirmation on every run. Decide who in your team runs them. |
 
 Then:
