@@ -1,0 +1,265 @@
+# The pipeline: the ten quality gates, run on a clean machine.
+#
+# It runs the same script as the development loop does on the developer's
+# machine, devtool_kit/run_gates.py, so each gate is defined once. This run is
+# the one that counts for merging.
+#
+# A part whose files have not changed since it last passed on main is not
+# checked again: the runner reuses the evidence of that run (SPEC-003). The
+# evidence is kept in GitHub's cache under the part's fingerprint, so it is
+# found only for exactly the same files. A pull request can use evidence but
+# cannot save any; only a run on main saves it. Once a week, and when started
+# by hand, everything runs fresh. The gates on the whole repository and the
+# dependency scans run every time.
+#
+# Safety: read-only access to the repository, no secrets, and every outside
+# action pinned to an exact commit. The tools are the versions pinned for the
+# development machine, each verified by checksum, except Semgrep, which runs
+# its current release here (Intel Macs are held at 1.182.1; see the decision
+# record, section 23).
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * 1" # Mondays, 04:17 UTC: everything fresh, nothing reused
+  workflow_dispatch: # by hand: also fresh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12.12"
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+  OSV_SCANNER_VERSION: "2.7.1"
+  OSV_SCANNER_SHA256: "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"
+  SEMGREP_VERSION: "1.187.0"
+  GRAPHIFY_VERSION: "0.9.119"
+  SEMGREP_SEND_METRICS: "off"
+  SEMGREP_ENABLE_VERSION_CHECK: "0"
+
+jobs:
+  gates:
+    name: Quality gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the code with its full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the secret scan reads every commit
+          persist-credentials: false
+
+      # Saved results belong to one run. Nothing found in the checked-out code
+      # may stand in for them, so the folder starts empty; the gate runner also
+      # refuses to run if git tracks a file there.
+      - name: Start with no saved results
+        run: rm -rf .devtool_kit
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.9.25"
+
+      - name: Install the same Python as the development machine
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin"
+          uv python install "${PYTHON_VERSION}"
+          ln -sf "$(uv python find "${PYTHON_VERSION}")" "$HOME/.local/bin/python3.12"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install the scanners, verified by checksum
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin" "$RUNNER_TEMP/tools"
+          cd "$RUNNER_TEMP/tools"
+
+          curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | sha256sum -c -
+          tar -xzf "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" gitleaks
+          install -m 0755 gitleaks "$HOME/.local/bin/gitleaks"
+
+          curl -fsSLO "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SCANNER_SHA256}  osv-scanner_linux_amd64" | sha256sum -c -
+          install -m 0755 osv-scanner_linux_amd64 "$HOME/.local/bin/osv-scanner"
+
+          uv tool install "semgrep==${SEMGREP_VERSION}"
+          uv tool install "graphifyy==${GRAPHIFY_VERSION}"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Show tool versions
+        run: |
+          python3.12 --version
+          uv --version
+          gitleaks version
+          osv-scanner --version
+          semgrep --version
+          graphify --version
+
+      - name: Work out each part's fingerprint
+        id: fingerprints
+        run: |
+          set -euo pipefail
+          python3.12 devtool_kit/run_gates.py fingerprint > "$RUNNER_TEMP/fingerprints.txt"
+          cat "$RUNNER_TEMP/fingerprints.txt"
+          while read -r part value; do
+            echo "${part}=${value}" >> "$GITHUB_OUTPUT"
+          done < "$RUNNER_TEMP/fingerprints.txt"
+
+      # One entry for each part, found only under its exact fingerprint: there
+      # is deliberately no fallback key.
+      - name: Restore evidence (api)
+        id: restore_api
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .devtool_kit/evidence/api
+          key: evidence-api-${{ steps.fingerprints.outputs.api }}
+
+      - name: Restore evidence (mobile)
+        id: restore_mobile
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .devtool_kit/evidence/mobile
+          key: evidence-mobile-${{ steps.fingerprints.outputs.mobile }}
+
+      - name: Restore evidence (admin)
+        id: restore_admin
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .devtool_kit/evidence/admin
+          key: evidence-admin-${{ steps.fingerprints.outputs.admin }}
+
+      - name: Restore evidence (web)
+        id: restore_web
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .devtool_kit/evidence/web
+          key: evidence-web-${{ steps.fingerprints.outputs.web }}
+
+      - name: Restore evidence (supabase)
+        id: restore_supabase
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .devtool_kit/evidence/supabase
+          key: evidence-supabase-${{ steps.fingerprints.outputs.supabase }}
+
+      - name: Restore evidence (devtool_kit)
+        id: restore_devtool_kit
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .devtool_kit/evidence/devtool_kit
+          key: evidence-devtool_kit-${{ steps.fingerprints.outputs.devtool_kit }}
+
+      - name: Run the ten gates
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          case "${EVENT}" in
+            pull_request) mode="--no-save" ;; # uses evidence saved on main; saves none
+            schedule | workflow_dispatch) mode="--fresh" ;; # reuses nothing
+            *) mode="" ;;
+          esac
+          if [ -n "${mode}" ]; then
+            python3.12 devtool_kit/run_gates.py full "${mode}"
+          else
+            python3.12 devtool_kit/run_gates.py full
+          fi
+
+      # Evidence is saved only by a run on main, and only for a part that ran
+      # and passed in this run. Nothing is ever deleted from the cache.
+      - name: Save evidence (api)
+        if: >-
+          !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+          && steps.restore_api.outputs.cache-hit != 'true'
+          && hashFiles('.devtool_kit/evidence/api/evidence.json') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .devtool_kit/evidence/api
+          key: evidence-api-${{ steps.fingerprints.outputs.api }}
+
+      - name: Save evidence (mobile)
+        if: >-
+          !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+          && steps.restore_mobile.outputs.cache-hit != 'true'
+          && hashFiles('.devtool_kit/evidence/mobile/evidence.json') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .devtool_kit/evidence/mobile
+          key: evidence-mobile-${{ steps.fingerprints.outputs.mobile }}
+
+      - name: Save evidence (admin)
+        if: >-
+          !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+          && steps.restore_admin.outputs.cache-hit != 'true'
+          && hashFiles('.devtool_kit/evidence/admin/evidence.json') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .devtool_kit/evidence/admin
+          key: evidence-admin-${{ steps.fingerprints.outputs.admin }}
+
+      - name: Save evidence (web)
+        if: >-
+          !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+          && steps.restore_web.outputs.cache-hit != 'true'
+          && hashFiles('.devtool_kit/evidence/web/evidence.json') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .devtool_kit/evidence/web
+          key: evidence-web-${{ steps.fingerprints.outputs.web }}
+
+      - name: Save evidence (supabase)
+        if: >-
+          !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+          && steps.restore_supabase.outputs.cache-hit != 'true'
+          && hashFiles('.devtool_kit/evidence/supabase/evidence.json') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .devtool_kit/evidence/supabase
+          key: evidence-supabase-${{ steps.fingerprints.outputs.supabase }}
+
+      - name: Save evidence (devtool_kit)
+        if: >-
+          !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+          && steps.restore_devtool_kit.outputs.cache-hit != 'true'
+          && hashFiles('.devtool_kit/evidence/devtool_kit/evidence.json') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .devtool_kit/evidence/devtool_kit
+          key: evidence-devtool_kit-${{ steps.fingerprints.outputs.devtool_kit }}
+
+      - name: Keep the gate results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gate-results
+          path: .devtool_kit/gates-last.json
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 14
+
+  # The one result that the merge check looks at. It passes only when the
+  # gates passed, and it always runs, so a pull request can never be judged
+  # by a check that was skipped.
+  ci-passed:
+    name: CI passed
+    runs-on: ubuntu-24.04
+    needs: [gates]
+    if: always()
+    timeout-minutes: 2
+    steps:
+      - name: Require the gates to have passed
+        env:
+          GATES: ${{ needs.gates.result }}
+        run: |
+          echo "Quality gates: ${GATES}"
+          test "${GATES}" = "success"

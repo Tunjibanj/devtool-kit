@@ -1,0 +1,31 @@
+{
+  "permissions": {
+    "ask": [
+      "Bash(*approve_spec*)",
+      "Bash(*merge_pr*)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3.12 \"$CLAUDE_PROJECT_DIR/devtool_kit/status.py\""
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3.12 \"$CLAUDE_PROJECT_DIR/devtool_kit/guards.py\""
+          }
+        ]
+      }
+    ]
+  }
+}

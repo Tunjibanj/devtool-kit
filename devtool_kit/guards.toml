@@ -1,0 +1,22 @@
+# Settings for devtool_kit/guards.py.
+
+# What happens when the coding agent changes the development tooling itself
+# (check scripts, gate and routing settings, agents, skills, guards, pipeline
+# files, scanner allowlists):
+#
+#   "ask"    the CTO is asked to confirm each change (the rule once the
+#            tooling is finished; in an unattended run this is a refusal)
+#   "allow"  changes go ahead without asking
+#
+# Set to "allow" by the CTO on 2026-11-26 while the tooling is still under
+# development. To be set back to "ask" when the trial runs are finished.
+#
+# The development loop follows the same setting: while it is "allow", the
+# loop's builder may change the tooling where an approved spec calls for it;
+# once it is "ask", the builder may not touch the tooling at all (design
+# decisions, section 48). So setting this back to "ask" closes both.
+#
+# This setting does not relax anything else: a spec's approval, review
+# records and saved results, pushing to main, merging, and silencing a check
+# are guarded as before.
+tooling_changes = "allow"

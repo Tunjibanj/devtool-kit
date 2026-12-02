@@ -1,0 +1,16 @@
+# Lint and format settings for the devtool_kit scripts. Kept here so that no
+# setting from outside the repository applies.
+target-version = "py312"
+line-length = 110
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "RUF", "S", "SIM"]
+ignore = [
+  "S603",  # subprocess with a list of arguments is how these scripts run tools
+  "S607",  # tools are found on PATH by design
+  "SIM108",
+]
+
+[lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106", "S108", "S311", "E402", "E501"]
+"*.py" = ["E402"]

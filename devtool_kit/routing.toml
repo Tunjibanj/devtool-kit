@@ -1,0 +1,80 @@
+# Settings for devtool_kit/route_reviewers.py.
+#
+# From the files a change touches, the script names the reviewer agents that
+# must review it. A rule with an "area" also marks the change as risky: the
+# spec behind it must then be Full size.
+#
+# Patterns are matched against the file's path from the repository root.
+# "*" matches any run of characters, including "/". Matching ignores case.
+#
+# The patterns are written before the code exists and are to be tightened
+# once each part has a real layout.
+
+# Reviewers called for every change.
+always = ["task-reviewer"]
+
+# Files that never call a specialist and never make a change risky.
+# (This line must stay above the first rule.)
+ignore = ["docs/*", "*.md"]
+
+# The development tooling's own folders. The rules for risky areas (those
+# with an "area") do not apply there, where the same words mean something
+# else: devtool_kit/pr_report.py is not personal data. Every other folder,
+# known or not, counts as product, so that code put somewhere new is still
+# caught. Tooling files go to the security reviewer by their own rule
+# further down, and are never ignored: an agent's instructions are a
+# document, and they decide what the reviewers check.
+# (This line must stay above the first rule.)
+tooling = ["devtool_kit/*", ".claude/*", ".github/*", "CLAUDE.md"]
+
+# ------------------------------------------------------------ risky areas
+
+[[rule]]
+reviewer = "security-reviewer"
+area = "database-rules"
+paths = ["supabase/*"]
+
+[[rule]]
+reviewer = "security-reviewer"
+area = "sign-in"
+paths = ["*auth*", "*login*", "*signin*", "*sign_in*", "*sign-in*", "*session*", "*token*", "*otp*"]
+
+[[rule]]
+reviewer = "security-reviewer"
+area = "permissions"
+paths = ["*permission*", "*polic*", "*role*", "*access*", "*guard*"]
+
+[[rule]]
+reviewer = "security-reviewer"
+area = "personal-data"
+paths = ["*profile*", "*user*", "*account*", "*address*", "*chat*", "*message*", "*review*", "*report*"]
+
+[[rule]]
+reviewer = "security-reviewer"
+area = "uploads"
+paths = ["*upload*", "*photo*", "*image*", "*storage*", "*media*"]
+
+[[rule]]
+reviewer = "payments-reviewer"
+area = "payments"
+paths = [
+  "*order*", "*checkout*", "*payment*", "*refund*", "*invoice*", "*ledger*",
+  "*money*", "*fee*", "*settings*", "*cancel*", "*webhook*",
+]
+
+# ------------------------------------------- reviewed, but not risky by path
+
+# Every API route file is an endpoint: the security reviewer checks who may
+# call it. Whether the spec must be Full depends on the rules above.
+[[rule]]
+reviewer = "security-reviewer"
+paths = ["api/*route*", "api/*router*", "api/*endpoint*", "api/*/api/*", "api/*middleware*", "api/*depend*"]
+
+# The pipeline and the development tooling control what runs automatically.
+[[rule]]
+reviewer = "security-reviewer"
+paths = [".github/*", ".claude/*", "devtool_kit/*", "CLAUDE.md"]
+
+[[rule]]
+reviewer = "test-reviewer"
+paths = ["*test_*.py", "*_test.py", "*.test.ts", "*.test.tsx", "*.test.js", "*.spec.ts", "*.spec.tsx", "*/tests/*", "*/__tests__/*"]

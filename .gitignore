@@ -1,0 +1,42 @@
+# macOS
+.DS_Store
+
+# Secrets and local environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+*.p12
+*.jks
+*.keystore
+service-account*.json
+
+# Local-only Claude Code settings
+.claude/settings.local.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+dist/
+build/
+
+# Supabase local
+supabase/.temp/
+supabase/.branches/
+
+# Gate results written by devtool_kit/run_gates.py
+.devtool_kit/
+
+# The code map built by graphify; rebuilt when stale, never committed
+graphify-out/

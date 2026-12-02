@@ -1,0 +1,19 @@
+# Settings for devtool_kit/check_gaps.py.
+
+# Requirements whose ids start with these are expected to have a spec.
+# (The NFR requirements cut across features and are proven by tests and
+# checks, not by a spec of their own.)
+requirement_prefixes = ["FR"]
+
+# From this date a requirement with no spec fails the check. Before it, the
+# check reports progress only. Set your own date.
+feature_freeze = "2099-12-31"
+
+# Code that no spec needs to point to, with the reason.
+[[exempt]]
+path = "devtool_kit/"
+reason = "the development tooling, built under its own specs"
+
+[[exempt]]
+path = ".claude/"
+reason = "agents, skills and the loop script: development tooling, as above"

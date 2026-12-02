@@ -1,0 +1,183 @@
+# Settings for devtool_kit/run_gates.py.
+#
+# The ten gates, their order and the fast set are fixed in the script. This
+# file only says which command runs each gate, for which part.
+#
+# A gate entry has either a command, or status = "not built" with a note
+# saying when it will be. While any gate is not built, the overall result
+# is INCOMPLETE, never PASS.
+
+# ---------------------------------------------------------------- parts
+# paths:       a change under one of these means the part is affected
+# code_marker: the part has code once this file exists; until then the
+#              runner reports "nothing to check" for it
+# also_reads:  files or folders outside the part's own that its gates read;
+#              they count towards the part's fingerprint (optional)
+#
+# The product's parts are connected: the apps call the API and the API uses
+# the database. A change to one can break another, so each product part lists
+# all the others. Any change to product code therefore checks every product
+# part; they are skipped together only when no product code changed at all.
+
+[parts.api]
+paths = ["api/"]
+code_marker = "api/pyproject.toml"
+also_reads = ["mobile/", "admin/", "web/", "supabase/"]
+
+[parts.mobile]
+paths = ["mobile/"]
+code_marker = "mobile/package.json"
+also_reads = ["api/", "admin/", "web/", "supabase/"]
+
+[parts.admin]
+paths = ["admin/"]
+code_marker = "admin/package.json"
+also_reads = ["api/", "mobile/", "web/", "supabase/"]
+
+[parts.web]
+paths = ["web/"]
+code_marker = "web/package.json"
+also_reads = ["api/", "mobile/", "admin/", "supabase/"]
+
+[parts.supabase]
+paths = ["supabase/"]
+code_marker = "supabase/config.toml"
+also_reads = ["api/", "mobile/", "admin/", "web/"]
+
+[parts.devtool_kit]
+paths = ["devtool_kit/"]
+code_marker = "devtool_kit/run_gates.py"
+# What its tests read outside its own folder. A test fails if a tooling test
+# reads a repository file that is not listed here (SPEC-003).
+also_reads = [".github/", ".claude/", "docs/specs/TEMPLATE.md"]
+
+# ---------------------------------------------------------------- gates
+
+[[gate]]
+number = 1
+name = "Formatting and lint"
+part = "devtool_kit"
+# ruff 0.17.5, settings in devtool_kit/ruff.toml.
+command = [
+  "uvx ruff@0.17.5 check devtool_kit",
+  "uvx ruff@0.17.5 format --check devtool_kit",
+]
+
+[[gate]]
+number = 1
+name = "Formatting and lint"
+part = "api"
+cwd = "api"
+command = ["uv run ruff check .", "uv run ruff format --check ."]
+
+[[gate]]
+number = 2
+name = "Type checking"
+part = "devtool_kit"
+# mypy 2.4.1 in strict mode, on the scripts (not their tests).
+command = "uvx mypy@2.4.1 --strict --python-version 3.12 --exclude /tests/ devtool_kit"
+
+[[gate]]
+number = 2
+name = "Type checking"
+part = "api"
+cwd = "api"
+command = "uv run mypy ."
+
+[[gate]]
+number = 3
+name = "Secret scan"
+part = "repository"
+# gitleaks 8.30.1. The first command reads every commit; the second reads the
+# working folder, so that a secret is caught before it is committed.
+command = [
+  "gitleaks git --no-banner --redact --exit-code 1 .",
+  "gitleaks dir --no-banner --redact .",
+]
+
+[[gate]]
+number = 4
+name = "Security scan"
+part = "repository"
+# Semgrep community edition: 1.182.1 on the Intel development machine (the
+# last version that supports it), the current version in the pipeline.
+# Usage metrics and the version check are switched off. Needs network access
+# to fetch the rule set.
+command = "semgrep scan --config p/default --error --metrics=off --disable-version-check --quiet ."
+timeout = 900
+
+[[gate]]
+number = 5
+name = "Dependency scan"
+part = "devtool_kit"
+# osv-scanner 2.7.1. devtool_kit uses the standard library only, so it has no
+# lockfile and "no lockfiles" is the correct result here. Every other part
+# gets its own entry WITHOUT --allow-no-lockfiles, so that a missing lockfile
+# fails. There is deliberately no repository-wide entry: a part with code and
+# no entry of its own fails as "not configured".
+command = "osv-scanner scan source -r --allow-no-lockfiles devtool_kit"
+
+[[gate]]
+number = 5
+name = "Dependency scan"
+part = "api"
+# No --allow-no-lockfiles: the API must have a lockfile (uv.lock).
+command = "osv-scanner scan source -r api"
+
+[[gate]]
+number = 6
+name = "Spec check"
+part = "repository"
+# Also keeps the written instructions within their line limits, and fails a
+# change to product code that has no approved spec behind it (SPEC-005).
+command = [
+  "python3.12 devtool_kit/check_spec.py",
+  "python3.12 devtool_kit/check_line_limits.py",
+  "python3.12 devtool_kit/check_change_has_spec.py",
+]
+
+[[gate]]
+number = 7
+name = "Tests"
+part = "devtool_kit"
+# Runs the unittest tests and saves the results where gate 9 reads them.
+command = "python3.12 devtool_kit/run_unittests.py"
+
+[[gate]]
+number = 7
+name = "Tests"
+part = "api"
+cwd = "api"
+# Saves the results where gate 9 reads them.
+command = "uv run pytest --junitxml=../.devtool_kit/test-results/api.xml"
+
+[[gate]]
+number = 8
+name = "Coverage at least 80%"
+part = "devtool_kit"
+# coverage 7.17.3, measured over the scripts while their tests run.
+command = [
+  "uvx coverage@7.17.3 run --include=devtool_kit/*.py devtool_kit/run_unittests.py",
+  "uvx coverage@7.17.3 report --include=devtool_kit/*.py --fail-under=80",
+]
+
+[[gate]]
+number = 8
+name = "Coverage at least 80%"
+part = "api"
+cwd = "api"
+command = "uv run pytest --cov --cov-fail-under=80 -q"
+
+[[gate]]
+number = 9
+name = "Criteria have tests"
+part = "repository"
+# Reads the test results that gate 7 saved, so it must run after the tests.
+command = "python3.12 devtool_kit/check_criteria.py"
+
+[[gate]]
+number = 10
+name = "Map gap check"
+part = "repository"
+# All nine gap checks. Needs graphify, for the code map.
+command = "python3.12 devtool_kit/check_gaps.py"

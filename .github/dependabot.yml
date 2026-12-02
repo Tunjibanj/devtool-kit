@@ -1,0 +1,56 @@
+# Library updates, proposed by GitHub as pull requests (SPEC-002).
+#
+# Two sources are watched: the API's Python libraries and the GitHub Actions
+# the pipeline uses. Each is checked weekly. A new version is proposed only
+# after it has been published for 7 days. The week's patch updates of each
+# source come together in one pull request, and every other update comes
+# alone. Nothing is merged automatically.
+#
+# The API's check tools (ruff, mypy, pytest, pytest-cov, coverage) are left out: an
+# update to one of those could make a check more lenient, so they are changed
+# deliberately, as tooling.
+#
+# Security updates are not set here. They are a repository setting on GitHub
+# (checked by devtool_kit/check_github_settings.py): GitHub proposes a fix as
+# soon as a known hole is published for a library in use, without waiting for
+# Monday or for the 7 days.
+#
+# Add a source here when a new part of the product gets its first libraries.
+
+version: 2
+updates:
+  - package-ecosystem: "uv"
+    directory: "/api"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "07:00"
+      timezone: "Europe/Berlin"
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "ruff"
+      - dependency-name: "mypy"
+      - dependency-name: "pytest"
+      - dependency-name: "pytest-cov"
+      - dependency-name: "coverage"
+    groups:
+      api-patches:
+        update-types:
+          - "patch"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "07:00"
+      timezone: "Europe/Berlin"
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 7
+    groups:
+      actions-patches:
+        update-types:
+          - "patch"

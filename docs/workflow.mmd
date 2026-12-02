@@ -1,0 +1,54 @@
+flowchart TD
+    REQ([Request from human]) --> WS
+
+    subgraph SPEC["1. Spec (write-spec skill)"]
+        WS[Draft spec in docs/specs<br/>size: mini / standard / full] --> CS{check_spec.py<br/>--for-approval}
+        CS -- fail --> WS
+        CS -- pass --> SR[spec-reviewer agent<br/>max 2 rounds]
+        SR --> IR1[independent_review.py<br/>second model, read-only]
+        IR1 --> RR[(review_records.py<br/>fingerprinted records)]
+    end
+
+    RR --> HUMAN1{{Human approves<br/>approve_spec.py<br/>stamp + fingerprint}}
+
+    subgraph LOOP["2. dev-loop workflow"]
+        PREP[Prepare: loop_step.py<br/>verify approval, size] --> PLAN[Plan tasks]
+        PLAN --> BUILD[Builder agent<br/>tests first, tag: proves SPEC AC]
+        BUILD --> FAST{run_gates.py fast<br/>gates 1,2,3,6,7}
+        FAST -- fail --> FIX[Fix round<br/>1-3 same approach<br/>4-5 fresh eyes]
+        FIX --> BUILD
+        FAST -- pass --> ROUTE[route_reviewers.py<br/>routing.toml]
+        ROUTE --> REV[task / test / security /<br/>payments reviewers]
+        REV -- must-fix --> FIX
+        FIX -- 5 rounds used --> BLK[[Blocked report<br/>+ lesson recorded]]
+        REV -- ok --> NEXT{More tasks?}
+        NEXT -- yes --> BUILD
+        NEXT -- no --> FULL{run_gates.py full --fresh<br/>all 10 gates}
+        FULL --> FINAL[Final whole-change review<br/>+ independent review]
+        FINAL --> REPORT[pr_report.py<br/>gates, criteria, verdicts]
+        REPORT --> PR[git push branch<br/>gh pr create]
+    end
+
+    HUMAN1 --> PREP
+
+    subgraph CI["3. Pipeline (GitHub Actions)"]
+        PIPE[Same run_gates.py full<br/>clean machine, pinned tools<br/>evidence reuse by fingerprint]
+        PIPE -- fail --> CFL[ci-fix-loop:<br/>ci_status.py wait / failures<br/>fix, push, max 5 rounds]
+        CFL --> PIPE
+    end
+
+    PR --> PIPE
+    PIPE -- pass --> HUMAN2{{Human merges<br/>merge_pr.py checks first}}
+
+    subgraph GUARD["Always on: Claude Code hooks"]
+        G1[guards.py on every edit and command<br/>deny: approval edits, review records,<br/>push to main, merge]
+        G2[status.py at session start]
+    end
+
+    subgraph GATES["The 10 gates"]
+        GL[1 Format and lint, 2 Types, 3 Secret scan<br/>4 Security scan, 5 Dependency scan<br/>6 Spec check, 7 Tests, 8 Coverage min 80<br/>9 Criteria have tests, 10 Map gap check]
+    end
+
+    BLK -. learn .-> LES[(lessons.md<br/>promote-lessons skill<br/>to check / guard / rule)]
+    LES -. feeds .-> REV
+
